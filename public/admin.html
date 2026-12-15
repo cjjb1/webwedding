@@ -412,13 +412,14 @@
                   class="btn-wa ${isSent ? 'sent' : ''}" 
                   onclick="triggerWhatsAppInvite(${g.id}, '${escapeHtml(g.name)}', '${escapeHtml(g.phone || '')}')"
                 >
-                  <i data-lucide="message-circle"></i> ${isSent ? 'Reenviar' : 'Enviar WhatsApp'}
+                  <i data-lucide="message-circle"></i> ${isSent ? 'Abrir de nuevo' : 'Abrir WhatsApp'}
                 </button>
               </td>
               <td>
                 <span class="badge ${isSent ? 'badge-success' : 'badge-neutral'}">
                   <i data-lucide="${isSent ? 'check-circle-2' : 'clock'}"></i> ${isSent ? 'Enviado' : 'Pendiente'}
                 </span>
+                <button class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.75rem; margin-left: 6px;" onclick="setWhatsAppSent(${g.id}, ${!isSent})">${isSent ? 'Desmarcar' : 'Marcar enviado'}</button>
               </td>
               <td>
                 <select class="select-status" onchange="saveGuestStatus(${g.id}, this.value)">
@@ -499,7 +500,7 @@
       }
     }
 
-    // Acción de enviar WhatsApp
+    // Abrir WhatsApp no acredita que el mensaje se haya enviado.
     async function triggerWhatsAppInvite(id, name, currentPhone) {
       let phone = currentPhone ? currentPhone.trim() : '';
 
@@ -508,19 +509,16 @@
         if (!input) return;
         phone = input.trim();
         // Guardar teléfono en backend
-        await fetch(`/api/guests/${id}`, {
+        const saveResponse = await fetch(`/api/guests/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone })
         });
+        if (!saveResponse.ok) {
+          showToast('No se pudo guardar el teléfono');
+          return;
+        }
       }
-
-      // Marcar como enviado en la base de datos
-      await fetch(`/api/guests/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ whatsapp_sent: true })
-      });
 
       // Preparar número internacional (España por defecto)
       let clean = phone.replace(/[^0-9]/g, '');
@@ -536,9 +534,25 @@
         ? `https://wa.me/${clean}?text=${encodeURIComponent(message)}`
         : `https://wa.me/?text=${encodeURIComponent(message)}`;
 
-      window.open(waUrl, '_blank');
-      showToast(`Abriendo WhatsApp para ${name}`);
+      const opened = window.open(waUrl, '_blank');
+      showToast(opened ? `WhatsApp abierto para ${name}. Marca enviado después de comprobar el mensaje.` : 'El navegador bloqueó la ventana de WhatsApp');
       loadGuests();
+    }
+
+    async function setWhatsAppSent(id, sent) {
+      if (sent && !confirm('¿Has comprobado en WhatsApp que el mensaje se envió?')) return;
+      try {
+        const response = await fetch(`/api/guests/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ whatsapp_sent: sent })
+        });
+        if (!response.ok) throw new Error();
+        showToast(sent ? 'Invitación marcada como enviada' : 'Invitación marcada como pendiente');
+        loadGuests();
+      } catch (e) {
+        showToast('Error al actualizar el estado de WhatsApp');
+      }
     }
 
     // Sincronizar desde archivo
